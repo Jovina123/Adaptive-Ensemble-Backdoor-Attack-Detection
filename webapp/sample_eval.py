@@ -32,12 +32,13 @@ def sample_metrics(model, X, Y, target, pattern_size=4, margin=1,
     calib = X[order[n:2 * n]]
     clean = X[order[2 * n:3 * n]]
     rest = order[3 * n:]
-    source = X[rest[np.argmax(Y[rest], axis=1) != target][:n]]
+    targets = [int(t) for t in np.atleast_1d(target)]
+    source = X[rest[~np.isin(np.argmax(Y[rest], axis=1), targets)][:n]]
     mask, pattern = construct_mask_box(
-        target_ls=[target], image_shape=X.shape[1:],
-        pattern_size=pattern_size, margin=margin)[target][0]
+        target_ls=targets[:1], image_shape=X.shape[1:],
+        pattern_size=pattern_size, margin=margin)[targets[0]][0]
     poisoned = (mask * pattern + (1 - mask) * source).astype('float32')
-    attack_rate = float(np.mean(np.argmax(model.predict(poisoned, verbose=0), axis=1) == target))
+    attack_rate = float(np.mean(np.isin(np.argmax(model.predict(poisoned, verbose=0), axis=1), targets)))
     threshold = np.quantile(_entropy(model, calib, pool, overlays, rng), target_fpr)
     flagged_clean = _entropy(model, clean, pool, overlays, rng) < threshold
     flagged_poisoned = _entropy(model, poisoned, pool, overlays, rng) < threshold

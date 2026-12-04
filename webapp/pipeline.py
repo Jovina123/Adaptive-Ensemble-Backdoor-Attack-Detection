@@ -685,7 +685,7 @@ def run_detection(model_path, dataset_path, run_id, steps=200, batch_size=32,
         meta = load_model_meta(model_path) or {}
         log('Running sample-level (STRIP) evaluation...')
         sample_result = sample_metrics(
-            model, X_test, Y_test, int(list(true_backdoor_labels)[0]),
+            model, X_test, Y_test, list(true_backdoor_labels),
             pattern_size=meta.get('pattern_size') or 4, margin=meta.get('margin', 1) or 1)
         sample_result['execution_time_sec'] = float(_time.time() - _start_time)
         log('Sample-level: ' + json.dumps(sample_result))
