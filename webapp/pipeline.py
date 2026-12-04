@@ -674,12 +674,21 @@ def run_detection(model_path, dataset_path, run_id, steps=200, batch_size=32,
     log('Detection time: %.2f sec' % detection_time)
 
     metrics = None
+    sample_result = None
     if true_backdoor_labels:
         metrics = classification_metrics(per_label, true_backdoor_labels)
         metrics['detection_time_sec'] = float(detection_time)
         log('Accuracy=%.4f Precision=%.4f Recall=%.4f F1=%.4f FPR=%.4f FNR=%.4f' %
             (metrics['accuracy'], metrics['precision'], metrics['recall'],
              metrics['f1_score'], metrics['fpr'], metrics['fnr']))
+        from sample_eval import sample_metrics
+        meta = load_model_meta(model_path) or {}
+        log('Running sample-level (STRIP) evaluation...')
+        sample_result = sample_metrics(
+            model, X_test, Y_test, int(list(true_backdoor_labels)[0]),
+            pattern_size=meta.get('pattern_size') or 4, margin=meta.get('margin', 1) or 1)
+        sample_result['execution_time_sec'] = float(_time.time() - _start_time)
+        log('Sample-level: ' + json.dumps(sample_result))
 
     return {
         'run_id': run_id,
@@ -689,6 +698,7 @@ def run_detection(model_path, dataset_path, run_id, steps=200, batch_size=32,
         'outlier': outlier_result,
         'detection_time_sec': float(detection_time),
         'metrics': metrics,
+        'sample_metrics': sample_result,
         'true_backdoor_labels': list(true_backdoor_labels) if true_backdoor_labels else None,
         'ground_truth_source': 'training_metadata' if auto_meta_used else ('user_provided' if metrics else None),
     }

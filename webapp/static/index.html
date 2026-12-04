@@ -484,6 +484,24 @@ function renderResults(result) {
     html += '<p class="hint" style="margin-top:10px;">Enter ground-truth backdoored labels before running to see Accuracy/Precision/Recall/F1/FPR/FNR.</p>';
   }
 
+  const s = result.sample_metrics;
+  if (s) {
+    const pct = v => (v * 100).toFixed(2) + '%';
+    const rows = [
+      ['Accuracy', pct(s.accuracy), 'Overall correct predictions'],
+      ['Precision', pct(s.precision), 'Correct positive detections among flagged positives'],
+      ['Recall', pct(s.recall), 'Proportion of actual poisoned samples detected'],
+      ['F1-score', pct(s.f1_score), 'Balance between precision and recall'],
+      ['False Positive Rate', pct(s.fpr), 'Clean samples incorrectly flagged'],
+      ['False Negative Rate', pct(s.fnr), 'Poisoned samples missed'],
+      ['Execution time', s.execution_time_sec.toFixed(2) + ' s', 'Detection time in seconds'],
+      ['Memory usage', s.peak_ram_mb.toFixed(0) + ' MB', 'Peak RAM of the server process']
+    ];
+    html += '<h3 style="margin-top:18px;">Final Output (sample level)</h3><table style="width:100%;text-align:left;border-spacing:0 8px;"><tr><th>Metric</th><th>Value</th><th>Meaning</th></tr>'
+      + rows.map(r => '<tr><td>' + r.join('</td><td>') + '</td></tr>').join('')
+      + '</table><p class="hint">Trigger attack success rate: ' + pct(s.attack_success_rate) + '</p>';
+  }
+
   if (outlier.flagged.length) {
     html += '<p style="color:var(--danger);font-size:13px;margin-top:14px;">Likely backdoored label(s): '
       + outlier.flagged.map(f => f.label).join(', ') + '</p>';
