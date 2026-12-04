@@ -129,6 +129,9 @@ def sample_metrics(model, X, Y, target, trigger_type='patch', pattern_size=4, ma
 
     threshold = np.quantile(fused(cal), target_fpr)
     result = _report(fused(neg) < threshold, fused(pos) < threshold)
+    result['sweep'] = {str(rate): _report(fused(neg) < np.quantile(fused(cal), rate),
+                                         fused(pos) < np.quantile(fused(cal), rate))
+                       for rate in (0.005, 0.01, 0.02, 0.05, 0.1)}
     result['per_detector'] = {}
     for d in DETECTORS:
         limit = np.quantile(cal[d], 1 - target_fpr)
