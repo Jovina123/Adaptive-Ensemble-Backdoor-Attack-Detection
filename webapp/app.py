@@ -222,7 +222,7 @@ def api_poison():
         'src_path': src_path, 'dst_path': dst_path,
         'target_labels': [int(t) for t in target_labels],
         'pattern_size': pattern_size, 'margin': margin,
-        'poison_ratio': poison_ratio,
+        'poison_ratio': poison_ratio, 'trigger_type': body.get('trigger_type', 'patch'),
     })
     if not ok:
         return jsonify({'error': err}), 409
@@ -230,10 +230,11 @@ def api_poison():
 
 
 def _poison_job(src_path, dst_path, target_labels, pattern_size, margin,
-                 poison_ratio, log, progress):
+                 poison_ratio, log, progress, trigger_type='patch'):
     progress(0, 1, 'poisoning')
     path = pipeline.poison_dataset_to_file(
-        src_path, dst_path, target_labels, pattern_size, margin, poison_ratio, log=log)
+        src_path, dst_path, target_labels, pattern_size, margin, poison_ratio, log=log,
+        trigger_type=trigger_type)
     progress(1, 1, 'poisoning')
     return {'dataset_path': path, 'name': os.path.basename(path)}
 
@@ -269,6 +270,7 @@ def api_train():
         'pattern_size': pattern_size, 'margin': margin,
         'inject_ratio': inject_ratio, 'epochs': epochs,
         'train_split_ratio': train_split_ratio,
+        'trigger_type': body.get('trigger_type', 'patch'),
     })
 
     if not ok:
@@ -305,6 +307,7 @@ def api_detect():
     ok, err = _run_in_background('detect', pipeline.run_detection, {
         'model_path': model_path, 'dataset_path': dataset_path, 'run_id': run_id,
         'steps': steps, 'batch_size': batch_size,
+        'trigger_type': body.get('trigger_type') or None,
         'labels_to_scan': [int(t) for t in labels_to_scan] if labels_to_scan else None,
         'true_backdoor_labels': [int(t) for t in true_backdoor_labels] if true_backdoor_labels else None,
     })

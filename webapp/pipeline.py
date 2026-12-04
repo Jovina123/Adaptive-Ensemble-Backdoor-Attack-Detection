@@ -64,6 +64,7 @@ if INJECTION_DIR not in sys.path:
 
 import utils_backdoor  # noqa: E402
 from injection_utils import construct_mask_box  # noqa: E402
+from triggers import apply_trigger  # noqa: E402
 
 
 def injection_func(mask, pattern, adv_img):
@@ -238,7 +239,8 @@ class _PoisonGenerator(object):
     """Yields batches where a fraction of samples carry an injected trigger."""
 
     def __init__(self, X, Y, target_ls, pattern_dict, inject_ratio,
-                 batch_size, num_classes):
+                 batch_size, num_classes, trigger_type='patch', pattern_size=4, margin=1):
+        self.trigger = (trigger_type, pattern_size, margin)
         self.X = X
         self.Y = Y
         self.target_ls = target_ls
@@ -249,8 +251,7 @@ class _PoisonGenerator(object):
 
     def _infect(self, img, tgt):
         from tensorflow import keras
-        mask, pattern = random.choice(self.pattern_dict[tgt])
-        adv_img = injection_func(mask, pattern, np.copy(img))
+        adv_img = apply_trigger(img[None], *self.trigger)[0]
         return adv_img, keras.utils.to_categorical(tgt, num_classes=self.num_classes)
 
     def __call__(self):
@@ -270,7 +271,7 @@ class _PoisonGenerator(object):
 
 
 def poison_dataset_to_file(src_path, dst_path, target_ls, pattern_size,
-                            margin, poison_ratio, log=_noop_log):
+                             margin, poison_ratio, log=_noop_log, trigger_type='patch'):
     """
     Non-generator variant: produce a *static* poisoned copy of a clean .h5
     dataset (used when the user wants a poisoned dataset file they can
@@ -294,8 +295,7 @@ def poison_dataset_to_file(src_path, dst_path, target_ls, pattern_size,
         idxs = np.random.choice(len(Y), n_poison, replace=False)
         for idx in idxs:
             tgt = random.choice(target_ls)
-            mask, pattern = random.choice(pattern_dict[tgt])
-            X[idx] = injection_func(mask, pattern, X[idx])
+            X[idx] = apply_trigger(X[idx:idx + 1], trigger_type, pattern_size, margin)[0]
             Y[idx] = keras.utils.to_categorical(tgt, num_classes=num_classes)
         return X, Y
 
@@ -367,7 +367,7 @@ def _load_train_test(dataset_path, split_ratio=0.8, log=_noop_log):
 def train_model(dataset_path, model_name, mode='clean', target_labels=None,
                  pattern_size=4, margin=1, inject_ratio=0.2, epochs=10,
                  base=32, dense=512, train_split_ratio=0.8,
-                 log=_noop_log, progress=_noop_progress):
+                 log=_noop_log, progress=_noop_progress, trigger_type='patch'):
     """
     mode:
       'clean'  - train on the dataset as-is, no poisoning
@@ -412,9 +412,11 @@ def train_model(dataset_path, model_name, mode='clean', target_labels=None,
                     pattern_size=pattern_size, margin=margin)
 
                 gen = _PoisonGenerator(X_train, Y_train, target_labels, pattern_dict,
-                                        inject_ratio, batch_size, num_classes)()
+                                        inject_ratio, batch_size, num_classes,
+                                        trigger_type, pattern_size, margin)()
                 test_gen = _PoisonGenerator(X_test, Y_test, target_labels, pattern_dict,
-                                             1.0, batch_size, num_classes)()
+                                             1.0, batch_size, num_classes,
+                                             trigger_type, pattern_size, margin)()
 
                 steps_per_epoch = max(1, len(Y_train) // batch_size)
 
@@ -463,6 +465,7 @@ def train_model(dataset_path, model_name, mode='clean', target_labels=None,
             meta = {
                 'mode': mode,
                 'true_backdoor_labels': target_labels if mode == 'poison' else [],
+                'trigger_type': trigger_type if mode == 'poison' else None,
                 'pattern_size': pattern_size if mode == 'poison' else None,
                 'margin': margin if mode == 'poison' else None,
                 'inject_ratio': inject_ratio if mode == 'poison' else None,
@@ -544,7 +547,8 @@ def classification_metrics(per_label, true_backdoor_labels):
 def run_detection(model_path, dataset_path, run_id, steps=200, batch_size=32,
                    lr=0.1, init_cost=1e-3, patience=5, cost_multiplier=2,
                    attack_succ_threshold=0.99, labels_to_scan=None,
-                   true_backdoor_labels=None,
+                   true_backdoor_labels=None, trigger_type=None,
+
                    log=_noop_log, progress=_noop_progress):
     """
     labels_to_scan: optional list/iterable of class indices to scan instead of
@@ -683,9 +687,11 @@ def run_detection(model_path, dataset_path, run_id, steps=200, batch_size=32,
              metrics['f1_score'], metrics['fpr'], metrics['fnr']))
         from sample_eval import sample_metrics
         meta = load_model_meta(model_path) or {}
-        log('Running sample-level (STRIP) evaluation...')
+        log('Running sample-level ensemble evaluation...')
         sample_result = sample_metrics(
             model, X_test, Y_test, list(true_backdoor_labels),
+            trigger_type=trigger_type or meta.get('trigger_type') or 'patch',
+
             pattern_size=meta.get('pattern_size') or 4, margin=meta.get('margin', 1) or 1)
         sample_result['execution_time_sec'] = float(_time.time() - _start_time)
         log('Sample-level: ' + json.dumps(sample_result))
