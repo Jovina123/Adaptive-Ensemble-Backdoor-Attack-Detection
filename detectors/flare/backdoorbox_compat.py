@@ -96,3 +96,11 @@ def load_flare(backdoorbox_root):
     from core.defenses.FLARE import FLARE
 
     return FLARE
+def load_blended(backdoorbox_root):
+    """Load the BackdoorBox Blended attack class."""
+
+    setup_backdoorbox(backdoorbox_root)
+
+    from core.attacks.Blended import Blended
+
+    return Blended
