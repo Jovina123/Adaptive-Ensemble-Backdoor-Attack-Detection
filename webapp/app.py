@@ -138,7 +138,12 @@ def api_datasets():
 
 @app.route('/api/models')
 def api_models():
-    return jsonify(_list_h5(pipeline.MODEL_DIR))
+    found = []
+    for root, _dirs, files in os.walk(pipeline.MODEL_DIR):
+        for f in files:
+            if f.endswith(('.h5', '.pth', '.pt')) and not f.endswith(('_trigger.pt', '_encoder.pth')):
+                found.append(os.path.relpath(os.path.join(root, f), pipeline.MODEL_DIR).replace(os.sep, '/'))
+    return jsonify(sorted(found))
 
 
 @app.route('/api/upload_model', methods=['POST'])
@@ -296,7 +301,9 @@ def api_detect():
         return jsonify({'error': 'dataset and model are required'}), 400
 
     dataset_path = os.path.join(pipeline.DATA_DIR, dataset)
-    model_path = os.path.join(pipeline.MODEL_DIR, model)
+    model_path = os.path.abspath(os.path.join(pipeline.MODEL_DIR, model))
+    if not model_path.startswith(os.path.abspath(pipeline.MODEL_DIR) + os.sep):
+        return jsonify({'error': 'invalid model path'}), 400
     if not os.path.exists(dataset_path):
         return jsonify({'error': 'dataset not found: %s' % dataset}), 404
     if not os.path.exists(model_path):

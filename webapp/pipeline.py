@@ -626,6 +626,13 @@ def run_detection(model_path, dataset_path, run_id, steps=1000, batch_size=32,
     Recall/F1/FPR/FNR are computed against the detector's flags. If omitted,
     only the raw outlier-detection results are returned (no metrics).
     """
+    if str(model_path).lower().endswith(('.pth', '.pt')):
+        from torch_nc import run_detection_torch
+        return run_detection_torch(
+            model_path, dataset_path, run_id, steps=steps, batch_size=batch_size, lr=lr,
+            init_cost=init_cost, patience=patience, cost_multiplier=cost_multiplier,
+            attack_succ_threshold=attack_succ_threshold, labels_to_scan=labels_to_scan,
+            true_backdoor_labels=true_backdoor_labels, log=log, progress=progress)
     import time as _time
     from tensorflow.keras.models import load_model
     # ImageDataGenerator removed in Keras 3; replaced with a plain
