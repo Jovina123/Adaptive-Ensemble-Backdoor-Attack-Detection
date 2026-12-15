@@ -163,7 +163,8 @@
       <div class="row">
         <div>
           <label>Optimization steps / label</label>
-          <input type="number" id="steps" value="200" min="10">
+    <input type=
+umber\ id=\steps\ value=\1000\ min=\10\>
         </div>
         <div>
           <label>Batch size</label>
@@ -457,7 +458,7 @@ async function poll() {
 // ---------- results rendering ----------
 
 function renderResults(result) {
-  const s = result.sample_metrics;
+  const s = result.metrics;
   if (!s) {
     $('resultsBody').innerHTML = '<p class="hint">Enter the ground-truth backdoored label(s) to compute the output.</p>';
     return;
@@ -470,8 +471,8 @@ function renderResults(result) {
     ['F1-score', pct(s.f1_score), 'Balance between precision and recall'],
     ['False Positive Rate', pct(s.fpr), 'Clean samples incorrectly flagged'],
     ['False Negative Rate', pct(s.fnr), 'Poisoned samples missed'],
-    ['Execution time', s.execution_time_sec.toFixed(2) + ' s', 'Detection time in seconds'],
-    ['Memory usage', s.peak_ram_mb.toFixed(0) + ' MB', 'RAM consumed during execution']
+    ['Execution time', s.detection_time_sec.toFixed(2) + ' s', 'Detection time in seconds'],
+    ['Memory usage', s.peak_memory_mb == null ? 'n/a' : s.peak_memory_mb.toFixed(1) + ' MB', 'RAM consumed during execution']
   ];
   $('resultsBody').innerHTML = '<table style="width:100%;text-align:left;border-spacing:0 8px;"><tr><th>Metric</th><th>Value</th><th>Formula / meaning</th></tr>'
     + rows.map(r => '<tr><td>' + r.join('</td><td>') + '</td></tr>').join('') + '</table>';

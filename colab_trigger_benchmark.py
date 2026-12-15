@@ -8,7 +8,6 @@ from torchvision.datasets import GTSRB
 
 sys.path[:0] = ['webapp', '.']
 import pipeline
-from sample_eval import sample_metrics
 
 
 def load(split):
@@ -25,16 +24,18 @@ with h5py.File(path, 'w') as f:
     for key, value in (('X_train', x_train), ('Y_train', y_train), ('X_test', x_test), ('Y_test', y_test)):
         f.create_dataset(key, data=value)
 
-from tensorflow.keras.models import load_model
-
 results = {}
 for kind in ('patch', 'blended', 'invisible', 'dynamic'):
     trained = pipeline.train_model(path, 'bench_%s.h5' % kind, mode='poison', target_labels=[33],
                                    inject_ratio=0.1, epochs=10, trigger_type=kind,
                                    log=lambda m: print(m, flush=True))
-    result = sample_metrics(load_model(trained['model_path']), x_test, y_test, [33], trigger_type=kind)
+    detected = pipeline.run_detection(trained['model_path'], path, 'bench_%s' % kind, steps=1000,
+                                      true_backdoor_labels=[33],
+                                      trigger_type=kind, log=lambda m: print(m, flush=True))
+    result = dict(detected['metrics'])
+    result['flagged'] = [f['label'] for f in detected['outlier']['flagged']]
+    result['anomaly_index'] = detected['outlier']['anomaly_index']
     result['clean_accuracy'] = trained['metrics']['test_accuracy']
-    result['execution_time_sec'] = result['sample_time_sec']
     results[kind] = result
     print('RESULT', kind, json.dumps(result), flush=True)
     with open('benchmark_results.json', 'w') as f:

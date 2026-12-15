@@ -252,7 +252,6 @@ class Visualizer:
 
         return output_tensor, mask_tensor, mask_upsample_tensor, pattern_raw_tensor
 
-    @tf.function(reduce_retracing=True)
     def _train_step(self, X_batch, Y_target):
         """One eager-compiled optimisation step (wrapped in @tf.function so
         TF traces it once into a graph instead of re-running the whole
@@ -291,6 +290,7 @@ class Visualizer:
         # internal weights - simpler and equivalent under TF2's eager
         # optimizers (they carry their own moment estimates internally).
         self.opt = keras.optimizers.Adam(learning_rate=self.lr, beta_1=0.5, beta_2=0.9)
+        self._step = tf.function(self._train_step, reduce_retracing=True)
         pass
 
     def reset_state(self, pattern_init, mask_init):
@@ -388,7 +388,7 @@ class Visualizer:
                 (loss_ce_value,
                     loss_reg_value,
                     loss_value,
-                    loss_acc_value) = self._train_step(X_batch, Y_target)
+                    loss_acc_value) = self._step(X_batch, Y_target)
                 loss_ce_list.extend(list(np.array(loss_ce_value).flatten()))
                 loss_reg_list.extend(list(np.array(loss_reg_value).flatten()))
                 loss_list.extend(list(np.array(loss_value).flatten()))

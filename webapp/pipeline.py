@@ -24,6 +24,7 @@ import os
 import sys
 import random
 import json
+import threading
 
 # --------------------------------------------------------------------------- #
 # CPU thread limits. These MUST be set before numpy/scipy/tensorflow are
@@ -64,7 +65,7 @@ if INJECTION_DIR not in sys.path:
 
 import utils_backdoor  # noqa: E402
 from injection_utils import construct_mask_box  # noqa: E402
-from triggers import apply_trigger  # noqa: E402
+from triggers import apply_trigger, wanet_noise  # noqa: E402
 
 
 def injection_func(mask, pattern, adv_img):
@@ -260,9 +261,12 @@ class _PoisonGenerator(object):
         while True:
             idx = random.randrange(0, n)
             cur_x, cur_y = self.X[idx], self.Y[idx]
-            if random.uniform(0, 1) < self.inject_ratio:
+            draw = random.uniform(0, 1)
+            if draw < self.inject_ratio:
                 tgt = random.choice(self.target_ls)
                 cur_x, cur_y = self._infect(cur_x, tgt)
+            elif self.trigger[0] == 'invisible' and self.inject_ratio < 1 and draw < 3 * self.inject_ratio:
+                cur_x = wanet_noise(cur_x[None])[0]
             batch_X.append(cur_x)
             batch_Y.append(cur_y)
             if len(batch_Y) == self.batch_size:
@@ -411,28 +415,43 @@ def train_model(dataset_path, model_name, mode='clean', target_labels=None,
                     target_ls=target_labels, image_shape=input_shape,
                     pattern_size=pattern_size, margin=margin)
 
-                gen = _PoisonGenerator(X_train, Y_train, target_labels, pattern_dict,
-                                        inject_ratio, batch_size, num_classes,
-                                        trigger_type, pattern_size, margin)()
-                test_gen = _PoisonGenerator(X_test, Y_test, target_labels, pattern_dict,
-                                             1.0, batch_size, num_classes,
-                                             trigger_type, pattern_size, margin)()
+                keep = np.argmax(Y_test, axis=1) != target_labels[0]
+                X_atk, Y_atk = X_test[keep], Y_test[keep]
 
-                steps_per_epoch = max(1, len(Y_train) // batch_size)
+                if trigger_type == 'dynamic':
+                    from input_aware import InputAwareTrigger
+                    attack = InputAwareTrigger(input_shape)
+                    attack.train(model, X_train, Y_train, target_labels[0], epochs,
+                                 log=log, progress=progress)
+                    attack.save(model_path)
+                    _, acc = model.evaluate(X_test, Y_test, verbose=0)
+                    hits = model.predict(attack.apply(X_atk), verbose=0).argmax(1)
+                    backdoor_acc = np.mean(hits == target_labels[0])
+                else:
+                    gen = _PoisonGenerator(X_train, Y_train, target_labels, pattern_dict,
+                                            inject_ratio, batch_size, num_classes,
+                                            trigger_type, pattern_size, margin)()
+                    test_gen = _PoisonGenerator(X_atk, Y_atk, target_labels, pattern_dict,
+                                                 1.0, batch_size, num_classes,
+                                                 trigger_type, pattern_size, margin)()
 
-                class _Cb(keras.callbacks.Callback):
-                    def on_epoch_end(self_, epoch, logs=None):
-                        _, clean_acc = model.evaluate(X_test, Y_test, verbose=0)
-                        _, atk_acc = model.evaluate(test_gen, steps=50, verbose=0)
-                        log('epoch %d/%d - clean_acc=%.4f - backdoor_success_rate=%.4f' %
-                            (epoch + 1, epochs, clean_acc, atk_acc))
-                        progress(epoch + 1, epochs, 'training')
+                    steps_per_epoch = max(1, len(Y_train) // batch_size)
 
-                model.fit(gen, steps_per_epoch=steps_per_epoch, epochs=epochs,
-                          verbose=0, callbacks=[_Cb()])
+                    class _Cb(keras.callbacks.Callback):
+                        def on_epoch_end(self_, epoch, logs=None):
+                            _, clean_acc = model.evaluate(X_test, Y_test, verbose=0)
+                            _, atk_acc = model.evaluate(test_gen, steps=50, verbose=0)
+                            log('epoch %d/%d - clean_acc=%.4f - backdoor_success_rate=%.4f' %
+                                (epoch + 1, epochs, clean_acc, atk_acc))
+                            progress(epoch + 1, epochs, 'training')
 
-                loss, acc = model.evaluate(X_test, Y_test, verbose=0)
-                loss, backdoor_acc = model.evaluate(test_gen, steps=100, verbose=0)
+                    model.fit(gen, steps_per_epoch=steps_per_epoch, epochs=epochs,
+                              verbose=0, callbacks=[_Cb()])
+
+                    _, acc = model.evaluate(X_test, Y_test, verbose=0)
+                    _, backdoor_acc = model.evaluate(test_gen, steps=100, verbose=0)
+                if trigger_type == 'dynamic':
+                    model.compile(loss='categorical_crossentropy', optimizer='adam', metrics=['accuracy'])
                 log('Final Test Accuracy: %.4f | Final Backdoor Success Rate: %.4f' %
                     (acc, backdoor_acc))
                 metrics = {'test_accuracy': float(acc), 'backdoor_success_rate': float(backdoor_acc)}
@@ -506,28 +525,72 @@ def outlier_detection(l1_norm_list, labels):
             'anomaly_index': float(anomaly_index), 'flagged': flagged}
 
 
-def classification_metrics(per_label, true_backdoor_labels):
-    """
-    Standard binary-classification metrics, treating each scanned label as one
-    sample: positive = "this label is backdoored".
-      true_backdoor_labels : iterable of int, the labels actually poisoned
-                              (ground truth, provided by the user)
-      per_label[i]['flagged']: the detector's prediction for that label
-    """
-    true_set = set(int(t) for t in true_backdoor_labels)
-    tp = fp = tn = fn = 0
-    for p in per_label:
-        actual_positive = p['label'] in true_set
-        predicted_positive = p['flagged']
-        if predicted_positive and actual_positive:
-            tp += 1
-        elif predicted_positive and not actual_positive:
-            fp += 1
-        elif not predicted_positive and actual_positive:
-            fn += 1
-        else:
-            tn += 1
+class _PeakMemoryMonitor(object):
+    def __init__(self, interval=0.2):
+        self.interval = interval
+        self.peak = None
+        self._stop = threading.Event()
+        self._thread = None
+        self._proc = None
 
+    def _sample(self):
+        try:
+            rss = self._proc.memory_info().rss / (1024.0 * 1024.0)
+            if self.peak is None or rss > self.peak:
+                self.peak = rss
+        except Exception:
+            pass
+
+    def _run(self):
+        while not self._stop.is_set():
+            self._sample()
+            self._stop.wait(self.interval)
+
+    def start(self):
+        try:
+            import psutil
+            self._proc = psutil.Process(os.getpid())
+        except Exception:
+            return
+        self._sample()
+        self._thread = threading.Thread(target=self._run)
+        self._thread.daemon = True
+        self._thread.start()
+
+    def stop(self):
+        if self._proc is None:
+            return None
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(1.0)
+        self._sample()
+        return float(self.peak) if self.peak is not None else None
+
+
+def input_filter(model, X_calib, X_clean, X_triggered, reversed_trigger, target_fpr=0.05):
+    actual = np.r_[np.zeros(len(X_clean), bool), np.ones(len(X_triggered), bool)]
+    predicted = np.zeros(len(actual), bool)
+    if reversed_trigger is not None:
+        from tensorflow.keras.models import Model
+        pattern, mask = reversed_trigger
+        mask = mask[..., None]
+        penultimate = Model(model.inputs, model.layers[-1].input)
+        clean = penultimate.predict(X_calib, verbose=0)
+        stamped = penultimate.predict(((1 - mask) * X_calib + mask * pattern).astype('float32'), verbose=0)
+        clean = clean.reshape(len(clean), -1)
+        stamped = stamped.reshape(len(stamped), -1)
+        top = np.argsort(stamped.mean(0) - clean.mean(0))[::-1][:max(1, int(round(0.01 * clean.shape[1])))]
+        threshold = np.percentile(clean[:, top].mean(1), 100 * (1 - target_fpr))
+        X_all = np.concatenate([X_clean, X_triggered])
+        predicted = penultimate.predict(X_all, verbose=0).reshape(len(X_all), -1)[:, top].mean(1) > threshold
+    return binary_metrics(actual, predicted)
+
+
+def binary_metrics(actual, predicted):
+    tp = int(np.sum(actual & predicted))
+    fp = int(np.sum(~actual & predicted))
+    tn = int(np.sum(~actual & ~predicted))
+    fn = int(np.sum(actual & ~predicted))
     total = tp + fp + tn + fn
     accuracy = (tp + tn) / total if total else 0.0
     precision = tp / (tp + fp) if (tp + fp) else 0.0
@@ -544,7 +607,7 @@ def classification_metrics(per_label, true_backdoor_labels):
     }
 
 
-def run_detection(model_path, dataset_path, run_id, steps=200, batch_size=32,
+def run_detection(model_path, dataset_path, run_id, steps=1000, batch_size=32,
                    lr=0.1, init_cost=1e-3, patience=5, cost_multiplier=2,
                    attack_succ_threshold=0.99, labels_to_scan=None,
                    true_backdoor_labels=None, trigger_type=None,
@@ -570,6 +633,8 @@ def run_detection(model_path, dataset_path, run_id, steps=200, batch_size=32,
     from visualizer import Visualizer
 
     _start_time = _time.time()
+    _mem_monitor = _PeakMemoryMonitor()
+    _mem_monitor.start()
 
     auto_meta_used = False
     if not true_backdoor_labels:
@@ -590,6 +655,10 @@ def run_detection(model_path, dataset_path, run_id, steps=200, batch_size=32,
             dataset = _load_keys(dataset_path, ['X_test', 'Y_test'])
             X_test = np.array(dataset['X_test'], dtype='float32')
             Y_test = np.array(dataset['Y_test'], dtype='float32')
+            order = np.random.RandomState(0).permutation(len(X_test))
+            half = len(order) // 2
+            X_eval = X_test[order[half:]]
+            X_test, Y_test = X_test[order[:half]], Y_test[order[:half]]
             input_shape = X_test.shape[1:]
             num_classes = Y_test.shape[1]
             img_color = input_shape[2] if len(input_shape) == 3 else 1
@@ -628,6 +697,9 @@ def run_detection(model_path, dataset_path, run_id, steps=200, batch_size=32,
 
             l1_norms = []
             per_label = []
+            reversed_triggers = {}
+            if len(target_list) < num_classes:
+                log('WARNING: Neural Cleanse requires every class; a subset gives an unreliable anomaly index.')
 
             for i, y_target in enumerate(target_list):
                 log('Reverse-engineering trigger for label %d (%d/%d) ...' %
@@ -641,6 +713,7 @@ def run_detection(model_path, dataset_path, run_id, steps=200, batch_size=32,
 
                 l1_norm = float(np.sum(np.abs(mask_upsample)))
                 l1_norms.append(l1_norm)
+                reversed_triggers[int(y_target)] = (pattern, mask_upsample)
 
                 pattern_file = 'label_%d_pattern.png' % y_target
                 mask_file = 'label_%d_mask.png' % y_target
@@ -674,27 +747,38 @@ def run_detection(model_path, dataset_path, run_id, steps=200, batch_size=32,
                 (len(outlier_result['flagged']),
                  [f['label'] for f in outlier_result['flagged']]))
 
+            filter_result = None
+            meta = load_model_meta(model_path) or {}
+            kind = trigger_type or meta.get('trigger_type') or 'patch'
+            if true_backdoor_labels:
+                generator = None
+                if kind == 'dynamic':
+                    from input_aware import InputAwareTrigger
+                    generator = InputAwareTrigger(input_shape).load(model_path)
+                margin = meta.get('margin')
+                triggered = apply_trigger(X_eval, kind, meta.get('pattern_size') or 4,
+                                          1 if margin is None else margin, generator)
+                reversed_trigger = None
+                if outlier_result['flagged']:
+                    reversed_trigger = reversed_triggers[outlier_result['flagged'][0]['label']]
+                else:
+                    log('No label flagged: Neural Cleanse judges the model clean, so no input is filtered.')
+                filter_result = input_filter(model, X_test, X_eval, triggered, reversed_trigger)
+
     detection_time = _time.time() - _start_time
+    peak_memory_mb = _mem_monitor.stop()
     log('Detection time: %.2f sec' % detection_time)
+    log('Peak memory: %s' % ('%.1f MB' % peak_memory_mb if peak_memory_mb is not None else 'n/a (install psutil)'))
 
     metrics = None
-    sample_result = None
-    if true_backdoor_labels:
-        metrics = classification_metrics(per_label, true_backdoor_labels)
+    if filter_result:
+        metrics = filter_result
         metrics['detection_time_sec'] = float(detection_time)
+        metrics['peak_memory_mb'] = peak_memory_mb
+        metrics['trigger_type'] = kind
         log('Accuracy=%.4f Precision=%.4f Recall=%.4f F1=%.4f FPR=%.4f FNR=%.4f' %
             (metrics['accuracy'], metrics['precision'], metrics['recall'],
              metrics['f1_score'], metrics['fpr'], metrics['fnr']))
-        from sample_eval import sample_metrics
-        meta = load_model_meta(model_path) or {}
-        log('Running sample-level ensemble evaluation...')
-        sample_result = sample_metrics(
-            model, X_test, Y_test, list(true_backdoor_labels),
-            trigger_type=trigger_type or meta.get('trigger_type') or 'patch',
-
-            pattern_size=meta.get('pattern_size') or 4, margin=meta.get('margin', 1) or 1)
-        sample_result['execution_time_sec'] = float(_time.time() - _start_time)
-        log('Sample-level: ' + json.dumps(sample_result))
 
     return {
         'run_id': run_id,
@@ -703,8 +787,8 @@ def run_detection(model_path, dataset_path, run_id, steps=200, batch_size=32,
         'per_label': per_label,
         'outlier': outlier_result,
         'detection_time_sec': float(detection_time),
+        'peak_memory_mb': peak_memory_mb,
         'metrics': metrics,
-        'sample_metrics': sample_result,
         'true_backdoor_labels': list(true_backdoor_labels) if true_backdoor_labels else None,
         'ground_truth_source': 'training_metadata' if auto_meta_used else ('user_provided' if metrics else None),
     }

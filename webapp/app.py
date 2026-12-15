@@ -287,7 +287,7 @@ def api_detect():
     body = request.get_json(force=True)
     dataset = body.get('dataset')
     model = body.get('model')
-    steps = int(body.get('steps', 200))
+    steps = int(body.get('steps', 1000))
     batch_size = int(body.get('batch_size', 32))
     labels_to_scan = body.get('labels_to_scan')  # optional list of ints
     true_backdoor_labels = body.get('true_backdoor_labels')  # optional ground-truth list of ints
