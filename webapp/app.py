@@ -322,6 +322,7 @@ def api_detect():
 
     ok, err = _run_in_background('detect', pipeline.run_detection, {
         'model_path': model_path, 'dataset_path': dataset_path, 'run_id': run_id,
+        'fast': bool(body.get('fast')),
         'steps': steps, 'batch_size': batch_size,
         'trigger_type': body.get('trigger_type') or None,
         'labels_to_scan': [int(t) for t in labels_to_scan] if labels_to_scan else None,

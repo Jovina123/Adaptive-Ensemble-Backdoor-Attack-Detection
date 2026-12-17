@@ -115,14 +115,13 @@ def predict(fn, X, device, batch=256):
     return torch.cat(out)
 
 
-def reverse_trigger(model, X, target, steps, batch_size, lr, init_cost, patience, cost_multiplier, threshold, device):
+def reverse_trigger(model, X, target, steps, batch_size, lr, init_cost, patience, cost_multiplier, threshold, device, window=20):
     n, c, h, w = X.shape
     mask_p = torch.atanh((torch.rand(1, 1, h, w) * 2 - 1).clamp(-0.999, 0.999)).to(device).requires_grad_(True)
     pattern_p = torch.atanh((torch.rand(1, c, h, w) * 2 - 1).clamp(-0.999, 0.999)).to(device).requires_grad_(True)
     opt = torch.optim.Adam([mask_p, pattern_p], lr=lr, betas=(0.5, 0.9))
     goal = torch.full((batch_size,), int(target), dtype=torch.long, device=device)
     cost = init_cost
-    window = 20
     up = down = stale = 0
     best = None
     best_l1 = float('inf')
@@ -190,13 +189,20 @@ def filter_metrics(model, X_calib, X_clean, X_trig, reversed_trigger, device, ta
 
 def run_detection_torch(model_path, dataset_path, run_id, steps=1000, batch_size=32, lr=0.1, init_cost=1e-3,
                         patience=5, cost_multiplier=2, attack_succ_threshold=0.99, labels_to_scan=None,
-                        true_backdoor_labels=None, log=None, progress=None, **_):
+                        true_backdoor_labels=None, log=None, progress=None, fast=False, **_):
     import pipeline
     log = log or (lambda m: None)
     progress = progress or (lambda d, t, s: None)
     started = time.time()
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     log('PyTorch device: %s' % device)
+    window = 20
+    if fast:
+        steps, batch_size, patience, window = min(steps, 200), min(batch_size, 16), 3, 10
+        init_cost = max(init_cost, 0.01)
+        if device.type == 'cpu':
+            torch.set_num_threads(os.cpu_count())
+        log('Fast mode: %d steps per label, batch size %d, all classes scanned' % (steps, batch_size))
 
     result_dir = os.path.join(pipeline.RESULTS_DIR, run_id)
     os.makedirs(result_dir, exist_ok=True)
@@ -213,6 +219,8 @@ def run_detection_torch(model_path, dataset_path, run_id, steps=1000, batch_size
 
     log('Loading model %s' % model_path)
     model, embedded_target = load_torch_model(model_path, device)
+    if fast:
+        model = model.to(memory_format=torch.channels_last)
     out_classes = model.net.linear.out_features
     if out_classes != num_classes:
         raise ValueError('model has %d classes but dataset has %d' % (out_classes, num_classes))
@@ -237,7 +245,7 @@ def run_detection_torch(model_path, dataset_path, run_id, steps=1000, batch_size
         log('Reverse-engineering trigger for label %d (%d/%d) ...' % (y_target, i + 1, len(target_list)))
         with torch.enable_grad():
             pattern, mask = reverse_trigger(model, X_test, y_target, steps, batch_size, lr, init_cost, patience,
-                                            cost_multiplier, attack_succ_threshold, device)
+                                            cost_multiplier, attack_succ_threshold, device, window)
         pattern255 = pattern * 255.0
         l1_norm = float(np.sum(np.abs(mask)))
         l1_norms.append(l1_norm)
@@ -264,12 +272,14 @@ def run_detection_torch(model_path, dataset_path, run_id, steps=1000, batch_size
         (len(outlier['flagged']), [f['label'] for f in outlier['flagged']]))
 
     filter_result = None
+    asr = None
     if true_backdoor_labels and trigger is not None:
         pattern, weight = trigger
         triggered = stamp(X_eval, pattern[None] if pattern.dim() == 3 else pattern, weight[None])
         non_target = Y_eval.argmax(1) != int(true_backdoor_labels[0])
         preds = predict(model, triggered, device).argmax(1).numpy()
-        log('Attack success rate: %.4f' % float((preds[non_target] == int(true_backdoor_labels[0])).mean()))
+        asr = float((preds[non_target] == int(true_backdoor_labels[0])).mean())
+        log('Attack success rate: %.4f' % asr)
         rev = reversed_triggers[outlier['flagged'][0]['label']] if outlier['flagged'] else None
         if rev is None:
             log('No label flagged: Neural Cleanse judges the model clean, so no input is filtered.')
@@ -293,6 +303,7 @@ def run_detection_torch(model_path, dataset_path, run_id, steps=1000, batch_size
         'run_id': run_id, 'num_classes': int(num_classes), 'num_scanned': len(target_list),
         'per_label': per_label, 'outlier': outlier, 'detection_time_sec': float(elapsed),
         'peak_memory_mb': None, 'metrics': metrics,
+        'clean_accuracy': clean_acc, 'attack_success_rate': asr, 'mode': 'fast' if fast else 'full',
         'true_backdoor_labels': list(true_backdoor_labels) if true_backdoor_labels else None,
         'ground_truth_source': 'training_metadata' if auto_meta_used else ('user_provided' if metrics else None),
     }

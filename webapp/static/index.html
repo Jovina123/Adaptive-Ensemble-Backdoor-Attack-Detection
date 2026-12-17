@@ -150,6 +150,7 @@
       <input type="text" id="trueBackdoorLabels" placeholder="leave blank to auto-use the model's known backdoor labels">
       <div class="hint">If the selected model has training metadata, its true backdoored label(s) are picked up automatically from training metadata and Accuracy/Precision/Recall/F1/FPR/FNR are computed without typing anything here. Only fill this in to override, or when testing a model trained outside this app.</div>
 
+      <label><input type="checkbox" id="fastMode"> Fast mode for CPU (all classes, fewer steps)</label>
       <button id="detectBtn" class="success">Run Detector</button>
     </div>
 
@@ -333,6 +334,7 @@ $('detectBtn').addEventListener('click', async () => {
     labels_to_scan,
     true_backdoor_labels,
     trigger_type: $('evalTriggerType').value,
+    fast: $('fastMode').checked,
   };
   try {
     $('resultsBody').innerHTML = '<div class="empty">Running...</div>';
@@ -389,24 +391,24 @@ async function poll() {
 function renderResults(result) {
   const s = result.metrics;
   const flagged = result.per_label.filter(p => p.flagged).map(p => p.label);
-  const summary = '<p class="hint">Flagged label(s): <b>' + (flagged.join(', ') || 'none') + '</b> &middot; True backdoor label(s): <b>'
-    + ((result.true_backdoor_labels || []).join(', ') || 'unknown') + '</b> &middot; Time: <b>' + result.detection_time_sec.toFixed(2) + ' s</b></p>';
-  if (!s) {
-    $('resultsBody').innerHTML = summary + '<p class="hint">Input-filter metrics are not available: this model has no fixed trigger file.</p>';
-    return;
-  }
-  const pct = v => (v * 100).toFixed(2) + '%';
+  const pct = v => v == null ? 'N/A' : (v * 100).toFixed(2) + '%';
+  const m = s || {};
+  const anomaly = result.outlier && result.outlier.anomaly_index;
   const rows = [
-    ['Accuracy', pct(s.accuracy), 'Overall correct predictions'],
-    ['Precision', pct(s.precision), 'Correct positive detections among flagged positives'],
-    ['Recall', pct(s.recall), 'Proportion of actual poisoned samples detected'],
-    ['F1-score', pct(s.f1_score), 'Balance between precision and recall'],
-    ['False Positive Rate', pct(s.fpr), 'Clean samples incorrectly flagged'],
-    ['False Negative Rate', pct(s.fnr), 'Poisoned samples missed'],
-    ['Execution time', s.detection_time_sec.toFixed(2) + ' s', 'Detection time in seconds'],
-    ['Memory usage', s.peak_memory_mb == null ? 'n/a' : s.peak_memory_mb.toFixed(1) + ' MB', 'RAM consumed during execution']
+    ['Flagged label', flagged.join(', ') || 'none', 'Label(s) Neural Cleanse marked as backdoored'],
+    ['True label', (result.true_backdoor_labels || []).join(', ') || 'unknown', 'Known backdoor target'],
+    ['Anomaly index', anomaly == null ? 'N/A' : anomaly.toFixed(2), 'Above 2 means an outlier'],
+    ['Clean accuracy', pct(result.clean_accuracy), 'Model accuracy on clean images'],
+    ['Attack success rate', pct(result.attack_success_rate), 'Triggered images sent to the target'],
+    ['Accuracy', pct(m.accuracy), 'Overall correct predictions'],
+    ['Precision', pct(m.precision), 'Correct positive detections among flagged positives'],
+    ['Recall', pct(m.recall), 'Proportion of actual poisoned samples detected'],
+    ['F1-score', pct(m.f1_score), 'Balance between precision and recall'],
+    ['False Positive Rate', pct(m.fpr), 'Clean samples incorrectly flagged'],
+    ['False Negative Rate', pct(m.fnr), 'Poisoned samples missed'],
+    ['Execution time', result.detection_time_sec.toFixed(2) + ' s', 'Detection time in seconds']
   ];
-  $('resultsBody').innerHTML = summary + '<table style="width:100%;text-align:left;border-spacing:0 8px;"><tr><th>Metric</th><th>Value</th><th>Formula / meaning</th></tr>'
+  $('resultsBody').innerHTML = '<table style="width:100%;text-align:left;border-spacing:0 8px;"><tr><th>Metric</th><th>Value</th><th>Formula / meaning</th></tr>'
     + rows.map(r => '<tr><td>' + r.join('</td><td>') + '</td></tr>').join('') + '</table>';
 }
 

@@ -610,7 +610,7 @@ def binary_metrics(actual, predicted):
 def run_detection(model_path, dataset_path, run_id, steps=1000, batch_size=32,
                    lr=0.1, init_cost=1e-3, patience=5, cost_multiplier=2,
                    attack_succ_threshold=0.99, labels_to_scan=None,
-                   true_backdoor_labels=None, trigger_type=None,
+                   true_backdoor_labels=None, trigger_type=None, fast=False,
 
                    log=_noop_log, progress=_noop_progress):
     """
@@ -632,7 +632,7 @@ def run_detection(model_path, dataset_path, run_id, steps=1000, batch_size=32,
             model_path, dataset_path, run_id, steps=steps, batch_size=batch_size, lr=lr,
             init_cost=init_cost, patience=patience, cost_multiplier=cost_multiplier,
             attack_succ_threshold=attack_succ_threshold, labels_to_scan=labels_to_scan,
-            true_backdoor_labels=true_backdoor_labels, log=log, progress=progress)
+            true_backdoor_labels=true_backdoor_labels, log=log, progress=progress, fast=fast)
     import time as _time
     from tensorflow.keras.models import load_model
     # ImageDataGenerator removed in Keras 3; replaced with a plain
