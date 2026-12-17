@@ -83,7 +83,7 @@
 <header>
   <div>
     <h1>Adaptive Ensemble Backdoor Detection</h1>
-    <div class="sub">Upload a dataset &rarr; train / poison &rarr; run the Neural-Cleanse style detector</div>
+    <div class="sub">Upload a dataset &rarr; train &rarr; run the Neural-Cleanse style detector</div>
   </div>
   <span class="status-badge"><span class="dot idle" id="statusDot"></span><span id="statusText">idle</span></span>
 </header>
@@ -105,37 +105,7 @@
     </div>
 
     <div class="panel">
-      <h2><span class="n">2</span> Dataset condition</h2>
-      <div class="radio-group">
-        <label><input type="radio" name="dsmode" value="already_poisoned" checked> Already poisoned &mdash; just train on it as-is</label>
-        <label><input type="radio" name="dsmode" value="clean_baseline"> Clean dataset &mdash; train a clean baseline (no poisoning)</label>
-        <label><input type="radio" name="dsmode" value="poison_now"> Clean dataset &mdash; poison it now (inject a backdoor)</label>
-      </div>
-
-      <div id="poisonOpts" style="display:none;margin-top:10px;">
-        <label>Trigger type</label>
-        <select id="triggerType"><option value="patch">patch</option><option value="blended">blended</option><option value="invisible">invisible</option><option value="dynamic">dynamic</option></select>
-        <label>Target label(s), comma-separated</label>
-        <input type="text" id="targetLabels" value="0">
-        <div class="row">
-          <div>
-            <label>Pattern size</label>
-            <input type="number" id="patternSize" value="4">
-          </div>
-          <div>
-            <label>Margin</label>
-            <input type="number" id="margin" value="1">
-          </div>
-        </div>
-        <label>Inject / poison ratio (0-1)</label>
-        <input type="number" id="injectRatio" value="0.2" step="0.05" min="0" max="1">
-        <div class="hint">Poisoning happens on-the-fly during training (recommended). Use the button below only if you also want a standalone poisoned .h5 file.</div>
-        <button id="makePoisonedFileBtn" class="secondary">Also save a static poisoned dataset file</button>
-      </div>
-    </div>
-
-    <div class="panel">
-      <h2><span class="n">3</span> Train</h2>
+      <h2><span class="n">2</span> Train</h2>
       <label>Model name</label>
       <input type="text" id="modelName" value="my_model.h5">
       <label>Epochs</label>
@@ -149,7 +119,7 @@
     </div>
 
     <div class="panel">
-      <h2><span class="n">4</span> Run Detector</h2>
+      <h2><span class="n">3</span> Run Detector</h2>
       <label>Upload a trained .h5 / .pth / .pt model</label>
       <input type="file" id="modelFileInput" accept=".h5,.pth,.pt">
       <button id="uploadModelBtn" class="secondary">Upload Model</button>
@@ -178,8 +148,8 @@ umber\ id=\steps\ value=\1000\ min=\10\>
       <div class="hint">Scanning a handful of labels instead of every class runs much faster &mdash; useful for testing. Include at least ~5-10 labels for the outlier flagging to be meaningful.</div>
 
       <label>Ground-truth backdoored labels (optional override)</label>
-      <input type="text" id="trueBackdoorLabels" placeholder="leave blank to auto-use the labels poisoned during training">
-      <div class="hint">If the selected model was poisoned via the Train panel, its true backdoored label(s) are picked up automatically from training metadata and Accuracy/Precision/Recall/F1/FPR/FNR are computed without typing anything here. Only fill this in to override, or when testing a model trained outside this app.</div>
+      <input type="text" id="trueBackdoorLabels" placeholder="leave blank to auto-use the model's known backdoor labels">
+      <div class="hint">If the selected model has training metadata, its true backdoored label(s) are picked up automatically from training metadata and Accuracy/Precision/Recall/F1/FPR/FNR are computed without typing anything here. Only fill this in to override, or when testing a model trained outside this app.</div>
 
       <button id="detectBtn" class="success">Run Detector</button>
     </div>
@@ -278,14 +248,6 @@ $('datasetSelect').addEventListener('change', async () => {
   updateDatasetInfo(list);
 });
 
-// ---------- dataset condition radio ----------
-
-document.querySelectorAll('input[name=dsmode]').forEach(r => {
-  r.addEventListener('change', () => {
-    $('poisonOpts').style.display = (r.value === 'poison_now' && r.checked) ? 'block' : 'none';
-  });
-});
-
 // ---------- upload ----------
 
 $('uploadBtn').addEventListener('click', async () => {
@@ -329,48 +291,16 @@ $('uploadModelBtn').addEventListener('click', async () => {
 });
 
 
-// ---------- static poisoned file ----------
-
-$('makePoisonedFileBtn').addEventListener('click', async () => {
-  const dataset = $('datasetSelect').value;
-  if (!dataset) { alert('Pick a dataset first'); return; }
-  try {
-    const r = await api('/api/poison', {
-      method: 'POST', headers: {'Content-Type':'application/json'},
-      body: JSON.stringify(poisonPayload(dataset))
-    });
-    startPolling();
-    alert('Poisoning started. Result will be saved as: ' + r.out_name);
-  } catch (e) { alert(e.message); }
-});
-
-function poisonPayload(dataset) {
-  return {
-    dataset,
-    target_labels: $('targetLabels').value.split(',').map(s => parseInt(s.trim(), 10)).filter(n => !isNaN(n)),
-    pattern_size: parseInt($('patternSize').value, 10),
-    margin: parseInt($('margin').value, 10),
-    poison_ratio: parseFloat($('injectRatio').value),
-    trigger_type: $('triggerType').value,
-  };
-}
-
 // ---------- train ----------
 
 $('trainBtn').addEventListener('click', async () => {
   const dataset = $('datasetSelect').value;
   if (!dataset) { alert('Pick a dataset first'); return; }
-  const mode = document.querySelector('input[name=dsmode]:checked').value;
   const payload = {
     dataset,
     model_name: $('modelName').value || undefined,
-    mode: mode === 'poison_now' ? 'poison' : 'clean',
+    mode: 'clean',
     epochs: parseInt($('epochs').value, 10),
-    target_labels: $('targetLabels').value.split(',').map(s => parseInt(s.trim(), 10)).filter(n => !isNaN(n)),
-    pattern_size: parseInt($('patternSize').value, 10),
-    margin: parseInt($('margin').value, 10),
-    inject_ratio: parseFloat($('injectRatio').value),
-    trigger_type: $('triggerType').value,
     train_split_ratio: parseFloat($('splitRatio').value),
   };
 
