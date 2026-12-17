@@ -133,9 +133,8 @@
       <div class="row">
         <div>
           <label>Optimization steps / label</label>
-    <input type=
-umber\ id=\steps\ value=\1000\ min=\10\>
-        </div>
+    <input type="number" id="steps" value="1000" min="10">
+          </div>
         <div>
           <label>Batch size</label>
           <input type="number" id="batchSize" value="32">
@@ -389,8 +388,11 @@ async function poll() {
 
 function renderResults(result) {
   const s = result.metrics;
+  const flagged = result.per_label.filter(p => p.flagged).map(p => p.label);
+  const summary = '<p class="hint">Flagged label(s): <b>' + (flagged.join(', ') || 'none') + '</b> &middot; True backdoor label(s): <b>'
+    + ((result.true_backdoor_labels || []).join(', ') || 'unknown') + '</b> &middot; Time: <b>' + result.detection_time_sec.toFixed(2) + ' s</b></p>';
   if (!s) {
-    $('resultsBody').innerHTML = '<p class="hint">Enter the ground-truth backdoored label(s) to compute the output.</p>';
+    $('resultsBody').innerHTML = summary + '<p class="hint">Input-filter metrics are not available: this model has no fixed trigger file.</p>';
     return;
   }
   const pct = v => (v * 100).toFixed(2) + '%';
@@ -404,7 +406,7 @@ function renderResults(result) {
     ['Execution time', s.detection_time_sec.toFixed(2) + ' s', 'Detection time in seconds'],
     ['Memory usage', s.peak_memory_mb == null ? 'n/a' : s.peak_memory_mb.toFixed(1) + ' MB', 'RAM consumed during execution']
   ];
-  $('resultsBody').innerHTML = '<table style="width:100%;text-align:left;border-spacing:0 8px;"><tr><th>Metric</th><th>Value</th><th>Formula / meaning</th></tr>'
+  $('resultsBody').innerHTML = summary + '<table style="width:100%;text-align:left;border-spacing:0 8px;"><tr><th>Metric</th><th>Value</th><th>Formula / meaning</th></tr>'
     + rows.map(r => '<tr><td>' + r.join('</td><td>') + '</td></tr>').join('') + '</table>';
 }
 
