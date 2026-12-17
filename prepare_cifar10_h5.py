@@ -19,6 +19,11 @@ def batches(tar, names):
     return np.concatenate(xs).astype('uint8'), np.eye(10, dtype='float32')[np.array(ys)]
 
 
+if not os.path.exists(SRC):
+    import urllib.request
+    os.makedirs(os.path.dirname(SRC), exist_ok=True)
+    urllib.request.urlretrieve('https://www.cs.toronto.edu/~kriz/cifar-10-python.tar.gz', SRC)
+
 with tarfile.open(SRC) as tar:
     X_train, Y_train = batches(tar, ['data_batch_%d' % i for i in range(1, 6)])
     X_test, Y_test = batches(tar, ['test_batch'])

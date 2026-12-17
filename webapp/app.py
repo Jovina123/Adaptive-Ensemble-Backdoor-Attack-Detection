@@ -151,12 +151,21 @@ def api_upload_model():
     if 'file' not in request.files:
         return jsonify({'error': 'no file field named "file"'}), 400
     f = request.files['file']
-    if not f.filename.endswith('.h5'):
-        return jsonify({'error': 'expected a .h5 Keras model file'}), 400
+    if not f.filename.lower().endswith(('.h5', '.pth', '.pt')):
+        return jsonify({'error': 'expected a .h5, .pth or .pt model file'}), 400
 
     safe_name = os.path.basename(f.filename)
     dest = os.path.join(pipeline.MODEL_DIR, safe_name)
     f.save(dest)
+
+    if safe_name.lower().endswith(('.pth', '.pt')):
+        try:
+            from torch_nc import load_torch_model
+            model, _ = load_torch_model(dest, 'cpu')
+            return jsonify({'name': safe_name, 'output_shape': [None, int(model.net.linear.out_features)]})
+        except Exception as exc:  # noqa: BLE001
+            os.remove(dest)
+            return jsonify({'error': 'uploaded file is not a readable PyTorch ResNet18 model: %s' % exc}), 400
 
     try:
         import keras

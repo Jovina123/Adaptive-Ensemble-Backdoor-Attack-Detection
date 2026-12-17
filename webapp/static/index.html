@@ -150,8 +150,8 @@
 
     <div class="panel">
       <h2><span class="n">4</span> Run Detector</h2>
-      <label>Upload a trained .h5 model</label>
-      <input type="file" id="modelFileInput" accept=".h5">
+      <label>Upload a trained .h5 / .pth / .pt model</label>
+      <input type="file" id="modelFileInput" accept=".h5,.pth,.pt">
       <button id="uploadModelBtn" class="secondary">Upload Model</button>
       <label>Trigger type to evaluate</label>
       <select id="evalTriggerType"><option value="">auto (from training metadata)</option><option value="patch">patch</option><option value="blended">blended</option><option value="invisible">invisible</option><option value="dynamic">dynamic</option></select>
@@ -311,7 +311,7 @@ $('uploadBtn').addEventListener('click', async () => {
 
 $('uploadModelBtn').addEventListener('click', async () => {
   const f = $('modelFileInput').files[0];
-  if (!f) { alert('Choose a .h5 model file first'); return; }
+  if (!f) { alert('Choose a .h5, .pth or .pt model file first'); return; }
   const fd = new FormData();
   fd.append('file', f);
   $('uploadModelBtn').disabled = true;
