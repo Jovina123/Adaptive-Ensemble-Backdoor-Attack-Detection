@@ -5,6 +5,7 @@ import numpy as np
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+from torch_triggers import iad_trigger, issba_trigger
 
 MEAN = (0.4914, 0.4822, 0.4465)
 STD = (0.247, 0.243, 0.261)
@@ -84,16 +85,21 @@ def load_torch_model(path, device):
 def ground_truth(model_path, embedded_target):
     folder, file = os.path.split(model_path)
     attack = file.split('_')[0]
-    trigger = None
+    trigger, problem = None, 'no trigger file for this model'
     target = embedded_target
     trigger_file = os.path.join(folder, attack + '_trigger.pt')
     if os.path.exists(trigger_file):
         info = torch.load(trigger_file, map_location='cpu', weights_only=False)
-        trigger = (info['pattern'].float() / 255.0, info['weight'].float())
+        pattern, weight = info['pattern'].float() / 255.0, info['weight'].float()
+        trigger = lambda x: stamp(x, pattern[None] if pattern.dim() == 3 else pattern, weight[None])
         target = info.get('target', target)
+    elif attack == 'issba':
+        trigger, problem = issba_trigger(model_path)
+    elif attack == 'iad':
+        trigger, problem = iad_trigger(model_path, MEAN, STD)
     if target is None and attack in ('issba', 'iad'):
         target = 1
-    return target, trigger
+    return target, trigger, problem
 
 
 def to_tensor(X):
@@ -225,7 +231,7 @@ def run_detection_torch(model_path, dataset_path, run_id, steps=1000, batch_size
     if out_classes != num_classes:
         raise ValueError('model has %d classes but dataset has %d' % (out_classes, num_classes))
 
-    target, trigger = ground_truth(model_path, embedded_target)
+    target, trigger, trigger_problem = ground_truth(model_path, embedded_target)
     auto_meta_used = False
     if not true_backdoor_labels and target is not None:
         true_backdoor_labels = [int(target)]
@@ -274,8 +280,7 @@ def run_detection_torch(model_path, dataset_path, run_id, steps=1000, batch_size
     filter_result = None
     asr = None
     if true_backdoor_labels and trigger is not None:
-        pattern, weight = trigger
-        triggered = stamp(X_eval, pattern[None] if pattern.dim() == 3 else pattern, weight[None])
+        triggered = trigger(X_eval)
         non_target = Y_eval.argmax(1) != int(true_backdoor_labels[0])
         preds = predict(model, triggered, device).argmax(1).numpy()
         asr = float((preds[non_target] == int(true_backdoor_labels[0])).mean())
@@ -285,7 +290,7 @@ def run_detection_torch(model_path, dataset_path, run_id, steps=1000, batch_size
             log('No label flagged: Neural Cleanse judges the model clean, so no input is filtered.')
         filter_result = filter_metrics(model, X_test, X_eval, triggered, rev, device)
     elif true_backdoor_labels:
-        log('No fixed trigger file for this attack, so input-filter metrics are skipped; label-level result only.')
+        log('Input-filter metrics are N/A: %s' % trigger_problem)
 
     elapsed = time.time() - started
     log('Detection time: %.2f sec' % elapsed)
@@ -294,7 +299,7 @@ def run_detection_torch(model_path, dataset_path, run_id, steps=1000, batch_size
         metrics = filter_result
         metrics['detection_time_sec'] = float(elapsed)
         metrics['peak_memory_mb'] = None
-        metrics['trigger_type'] = 'patch'
+        metrics['trigger_type'] = os.path.basename(model_path).split('_')[0]
         log('Accuracy=%.4f Precision=%.4f Recall=%.4f F1=%.4f FPR=%.4f FNR=%.4f' %
             (metrics['accuracy'], metrics['precision'], metrics['recall'],
              metrics['f1_score'], metrics['fpr'], metrics['fnr']))
