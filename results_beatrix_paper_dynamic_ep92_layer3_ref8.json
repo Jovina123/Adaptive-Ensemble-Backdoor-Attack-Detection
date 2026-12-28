@@ -1,0 +1,29 @@
+{
+  "cache": "evidence/dynamic_ep92_layer3.pt",
+  "feature_shape": [
+    256,
+    8,
+    8
+  ],
+  "is_backdoored": true,
+  "infected_classes": [
+    0,
+    3,
+    7
+  ],
+  "max_anomaly_index": 3711075.984445571,
+  "anomaly_index": [
+    3711075.984445571,
+    0.0,
+    0.0,
+    1823001.5304237993,
+    0.0,
+    0.0,
+    0.0,
+    1340764.7956723527,
+    0.0,
+    0.0
+  ],
+  "clean_flag_rate": 0.01099585062240664,
+  "triggered_flag_rate": 0.16788154897494306
+}

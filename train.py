@@ -12,6 +12,15 @@ from utils import progress_bar
 
 os.environ["CUDA_VISIBLE_DEVICES"] = "1"
 
+
+def get_device():
+    if torch.cuda.is_available():
+        return torch.device("cuda")
+    if torch.backends.mps.is_available():
+        return torch.device("mps")
+    return torch.device("cpu")
+
+
 def create_targets_bd(targets, opt):
     if opt.attack_mode == "all2one":
         bd_targets = torch.ones_like(targets) * opt.target_label
@@ -333,6 +342,11 @@ def eval_mask(netM, optimizerM, schedulerM, test_dl1, test_dl2, epoch, opt):
 
 
 def train(opt):
+    # Pick the device here so it also applies when another script calls train()
+    device = get_device()
+    opt.device = device
+    print("Device:", device)
+
     # Prepare model related things
     if opt.dataset == "cifar10":
         netC = PreActResNet18().to(opt.device)
@@ -367,7 +381,7 @@ def train(opt):
     ckpt_path = os.path.join(ckpt_folder, "{}_{}_ckpt.pth.tar".format(opt.attack_mode, opt.dataset))
     ckpt_path_mask = os.path.join(ckpt_folder, "mask", "{}_{}_ckpt.pth.tar".format(opt.attack_mode, opt.dataset))
     if os.path.exists(ckpt_path):
-        state_dict = torch.load(ckpt_path)
+        state_dict = torch.load(ckpt_path, map_location=device, weights_only=False)
         netC.load_state_dict(state_dict["netC"])
         netG.load_state_dict(state_dict["netG"])
         netM.load_state_dict(state_dict["netM"])
@@ -380,13 +394,15 @@ def train(opt):
         best_acc_bd = state_dict["best_acc_bd"]
         best_acc_cross = state_dict["best_acc_cross"]
         opt = state_dict["opt"]
+        opt.device = device  # the saved opt still says "cpu"
         print("Continue training")
     elif os.path.exists(ckpt_path_mask):
-        state_dict = torch.load(ckpt_path_mask)
+        state_dict = torch.load(ckpt_path_mask, map_location=device, weights_only=False)
         netM.load_state_dict(state_dict["netM"])
         optimizerM.load_state_dict(state_dict["optimizerM"])
         schedulerM.load_state_dict(state_dict["schedulerM"])
         opt = state_dict["opt"]
+        opt.device = device
         best_acc_clean = 0.0
         best_acc_bd = 0.0
         best_acc_cross = 0.0
@@ -468,8 +484,7 @@ def train(opt):
 
 def main():
     opt = config.get_arguments().parse_args()
-    use_cuda = torch.cuda.is_available()
-    opt.device = torch.device("cuda" if use_cuda else "cpu")
+    opt.device = get_device()
     if opt.dataset == "mnist" or opt.dataset == "cifar10":
         opt.num_classes = 10
     elif opt.dataset == "gtsrb":

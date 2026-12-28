@@ -1,0 +1,27 @@
+TABLE 1: sample-level detection
+Attack,Seeds,CA %,ASR %,TPR %,FPR %,Precision %,F1,Accuracy %,AUROC
+Patch (BadNets),5,53.62,91.13,87.1 +/- 1.0,2.0 +/- 0.3,98.3 +/- 0.2,0.923 +/- 0.005,91.9 +/- 0.4,0.955 +/- 0.000
+Blend,5,73.70,97.22,12.4 +/- 3.0,2.5 +/- 1.8,85.5 +/- 12.2,0.217 +/- 0.050,49.7 +/- 2.4,0.442 +/- 0.018
+"Dynamic, project ckpt, epoch 26",5,43.16,76.23,24.4 +/- 5.1,7.5 +/- 0.9,79.5 +/- 4.0,0.372 +/- 0.064,55.0 +/- 2.9,0.768 +/- 0.011
+"Dynamic, project ckpt, epoch 28",5,66.15,80.02,25.1 +/- 7.5,5.1 +/- 0.9,85.0 +/- 4.2,0.384 +/- 0.093,56.4 +/- 4.3,0.860 +/- 0.007
+"Dynamic, project ckpt, epoch 31",5,73.34,95.03,6.7 +/- 3.0,2.8 +/- 0.4,71.8 +/- 9.4,0.122 +/- 0.052,47.4 +/- 1.6,0.810 +/- 0.017
+Dynamic (BackdoorBox IAD run),-,-,ASR 11.09% (checkpoint record),not evaluated,,,,,
+Invisible (ISSBA),-,-,"ASR 12.56% / 12.71% (training logs, two runs)",not evaluated,,,,,
+
+TABLE 2: model-level decision
+Attack,deviation: flagged,deviation: max J*,kmmd: flagged,kmmd: max J*
+Patch (BadNets),5 of 5 (5 right class),28.41 +/- 5.31,3 of 5 (3 right class),8.80 +/- 3.35
+Blend,0 of 5,3.52 +/- 1.97,5 of 5 (5 right class),17.59 +/- 7.03
+"Dynamic, project ckpt, epoch 26",0 of 5,2.08 +/- 0.34,1 of 5 (1 right class),5.87 +/- 4.23
+"Dynamic, project ckpt, epoch 28",0 of 5,3.36 +/- 0.91,4 of 5 (4 right class),11.07 +/- 6.11
+"Dynamic, project ckpt, epoch 31",0 of 5,2.66 +/- 0.88,1 of 5 (1 right class),7.75 +/- 4.09
+
+TABLE 3: clean-model controls
+Control (no backdoor),deviation: flagged,deviation: highest J*,kmmd: flagged,kmmd: highest J*
+"Clean model 1, patch images",0 of 5,2.30,0 of 5,3.00
+"Clean model 1, blend images",0 of 5,2.06,0 of 5,1.99
+"Clean model 2, patch images",0 of 5,1.70,0 of 5,2.20
+"Clean model 2, blend images",0 of 5,2.59,0 of 5,5.75
+"Clean classifier, dynamic images (epoch 26)",0 of 5,4.07,0 of 5,1.89
+"Clean classifier, dynamic images (epoch 28)",0 of 5,3.09,0 of 5,1.80
+"Clean classifier, dynamic images (epoch 31)",0 of 5,5.64,0 of 5,1.69

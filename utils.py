@@ -143,6 +143,7 @@ def load_model_from_checkpoint(checkpoint_path, device="cpu", num_classes=None):
     from pathlib import Path
     import torchvision.models as models
     from classifier_models import PreActResNet18
+    from classifier_models.resnet import ResNet18
 
     checkpoint_path = Path(checkpoint_path)
     if not checkpoint_path.exists():
@@ -152,8 +153,15 @@ def load_model_from_checkpoint(checkpoint_path, device="cpu", num_classes=None):
 
     if not isinstance(ckpt, dict):
         raise ValueError("Checkpoint must be a dictionary.")
+    if "conv1.weight" in ckpt and "linear.weight" in ckpt:
+        n_classes = ckpt["linear.weight"].shape[0]
+        input_size = 32
 
-    if "netC" in ckpt:
+        model = ResNet18()
+        model.load_state_dict(ckpt, strict=True)
+        arch = "ResNet18 (BackdoorBox CIFAR-10)"
+
+    elif "netC" in ckpt:
         opt = ckpt.get("opt", None)
         n_classes = num_classes or (getattr(opt, "num_classes", 10) if opt else 10)
         dataset_name = getattr(opt, "dataset", "cifar10") if opt else "cifar10"
