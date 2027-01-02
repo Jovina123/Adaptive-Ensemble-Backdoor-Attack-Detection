@@ -1,0 +1,1 @@
+["prediction_confidence", "activation_mean", "activation_std", "activation_sparsity", "activation_skewness", "confidence_variation", "prediction_flip_rate", "input_gradient_norm"]
